@@ -1,0 +1,38 @@
+# Exclude local environment files
+.env
+.env.local
+
+# Exclude Git
+.git
+.gitignore
+
+# Exclude Python cache
+__pycache__
+*.pyc
+*.pyo
+*.pyd
+.Python
+*.so
+
+# Exclude virtual environment
+venv/
+env/
+
+# Exclude node modules
+frontend/node_modules
+
+# Exclude build artifacts
+*.egg-info
+dist/
+build/
+
+# Exclude IDE files
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Exclude docs and tests that aren't needed
+README.md
+.pytest_cache/
+tests/
