@@ -25,7 +25,8 @@ class FirestoreClient:
             self.db = firestore.Client(project="demo-project")
             logger.info("Using Firestore emulator")
         else:
-            self.db = firestore.Client()
+            project_id = os.getenv("GCP_PROJECT_ID")
+            self.db = firestore.Client(project=project_id) if project_id else firestore.Client()
             logger.info("Using production Firestore")
 
         self.activities_ref = self.db.collection("activities")

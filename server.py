@@ -14,8 +14,8 @@ import httpx
 import re
 import requests
 
-# Import the CoachAgent
-from pulse_agent.coach_agent import CoachAgent
+# Import the CoachAgent and get_coach_agent factory
+from pulse_agent.coach_agent import CoachAgent, get_coach_agent
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -315,7 +315,8 @@ async def chat(
     try:
         body = await request.json()
         message = body.get("message", "")
-        logger.info(f"Chat message: {message[:100]}...")
+        session_id = body.get("session_id") or body.get("sessionId")
+        logger.info(f"Chat message (session_id: {session_id}): {message[:100]}...")
 
         # Optionally inject activity context supplied by the frontend
         activity_context = body.get("activityContext", None)
@@ -332,12 +333,13 @@ async def chat(
         full_prompt = message + context_msg
 
         activity_data = None
+        active_session_id = session_id
         try:
             logger.info(f"Sending prompt to CoachAgent: {full_prompt[:100]}...")
             user_id = os.getenv("ADK_USER_ID", "default_user")
 
-            agent = CoachAgent(user_id=user_id)
-            response_text = await agent.chat(full_prompt)
+            agent = get_coach_agent(user_id=user_id)
+            response_text, active_session_id = await agent.chat(full_prompt, session_id=session_id)
 
             # Extract [ID: N] tag to populate the right-panel activity sidebar
             id_match = re.search(r"\[ID:\s*(\d+)\]", response_text)
@@ -351,7 +353,11 @@ async def chat(
             logger.error(f"Agent error: {e}", exc_info=True)
             response_text = f"I'm having trouble thinking right now. Error details: {str(e)}"
 
-        return {"text": response_text, "activity": activity_data}
+        return {
+            "text": response_text,
+            "activity": activity_data,
+            "session_id": active_session_id,
+        }
 
     except Exception as e:
         logger.error(f"Error in chat: {e}", exc_info=True)

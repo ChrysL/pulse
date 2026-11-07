@@ -1,0 +1,91 @@
+{
+  "name": "coach_agent",
+  "description": "Personalised fitness coach powered by Gemini.",
+  "version": "0.0.1",
+  "url": "https://pulse-agent-201460630227.us-central1.run.app/chat",
+  "protocolVersion": "0.3.0",
+  "capabilities": {
+    "streaming": true,
+    "pushNotifications": false,
+    "stateTransitionHistory": false
+  },
+  "defaultInputModes": [
+    "text/plain"
+  ],
+  "defaultOutputModes": [
+    "text/plain"
+  ],
+  "skills": [
+    {
+      "id": "coach_agent",
+      "name": "model",
+      "description": "Pulse is an intelligent Strava training assistant. Analyzes activities, tracks progress over time, provides motivational feedback, and handles athlete stats queries.",
+      "tags": [
+        "llm"
+      ]
+    },
+    {
+      "id": "coach_agent-get_recent_activities_tool",
+      "name": "get_recent_activities_tool",
+      "description": "Fetches a list of the user's recent Strava activities (summaries of names, dates, distances, durations, and paces). Defaults to a limit of 10 activities.",
+      "tags": [
+        "llm",
+        "tools"
+      ]
+    },
+    {
+      "id": "coach_agent-get_activity_details_tool",
+      "name": "get_activity_details_tool",
+      "description": "Gets full activity details for a specific Strava activity using its unique numeric activity ID.",
+      "tags": [
+        "llm",
+        "tools"
+      ]
+    },
+    {
+      "id": "coach_agent-get_user_stats_tool",
+      "name": "get_user_stats_tool",
+      "description": "Retrieve the user's lifetime total statistics (total activities, total distance, total moving time, and total elevation gain).",
+      "tags": [
+        "llm",
+        "tools"
+      ]
+    },
+    {
+      "id": "coach_agent-search_activities_tool",
+      "name": "search_activities_tool",
+      "description": "Search activities over a specific number of days back (defaults to 30 days), optionally filtering by activity type (e.g., Run, Swim, Ride).",
+      "tags": [
+        "llm",
+        "tools"
+      ]
+    },
+    {
+      "id": "coach_agent-get_yearly_stats_tool",
+      "name": "get_yearly_stats_tool",
+      "description": "Get activity statistics for a specific year, optionally filtering by activity type. Lists total distance, total time, and the top 3 longest activities.",
+      "tags": [
+        "llm",
+        "tools"
+      ]
+    },
+    {
+      "id": "coach_agent-get_top_activities_tool",
+      "name": "get_top_activities_tool",
+      "description": "Find the top N activities for a given year, ranked by distance, duration, or pace, and optionally filtered by activity type.",
+      "tags": [
+        "llm",
+        "tools"
+      ]
+    },
+    {
+      "id": "coach_agent-generate_progress_chart_tool",
+      "name": "generate_progress_chart_tool",
+      "description": "Generate a progress chart image (via QuickChart) for a given metric (distance, pace, heart_rate, elevation) over time.",
+      "tags": [
+        "llm",
+        "tools"
+      ]
+    }
+  ]
+}

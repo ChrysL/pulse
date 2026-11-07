@@ -46,15 +46,15 @@ graph TD
     EP_CHAT -->|3. run_async| Runner
 
     %% Agent Invocation
-    Runner -->|4. Tool schemas| CA
-    CA -->|5. Intent: Tool Call| Runner
-    Runner -->|6. Local Exec| DA
+    Runner <-->|4. Runs agent / returns tool calls| CA
+    Runner -->|5. Executes local tools| DA
     
     %% Data retrieval
-    DA -->|7. Queries Cache| FS
-    EP_WH -->|Trigger Incremental Sync| FS
-    EP_WH -->|Fetch New Activity| SA
-    DA -.->|Sync Scripts / Photos| SA
+    DA -->|6. Queries Cache| FS
+    EP_WH -->|7. Trigger Incremental Sync| FS
+    EP_WH -->|8. Fetch New Activity| SA
+    DA -.->|9. Sync Scripts / Photos| SA
+    SA -->|10. Webhook Event: Activity Upload| EP_WH
 ```
 
 ---

@@ -1,12 +1,19 @@
 import os
+import uuid
+import re
 import logging
-from typing import Any
+from typing import Optional, Tuple, Any
 from google.adk.agents import Agent
-from google.adk.sessions import InMemorySessionService
+from google.adk.apps import App
+from google.adk.apps.compaction import EventsCompactionConfig
+from google.adk.sessions import BaseSessionService
+from google.adk.runners import Runner
 from google.adk.tools import FunctionTool
+from google.genai import types
 from dotenv import load_dotenv
 
 from .data_agent import DataAgent
+from .session_service import get_session_service
 
 SYSTEM_INSTRUCTION = """You are Pulse, an intelligent Strava training assistant. You help athletes understand their training data, provide insights, and answer questions about their activities.
 
@@ -18,6 +25,7 @@ Your capabilities:
 - Answer questions about pace, distance, heart rate, power, and other metrics
 - **Answer year-based queries** (e.g., "how many runs in 2025?", "total km for 2024?")
 - **Display activity maps and photos** (triggered automatically when you fetch details)
+- **Conversational Memory**: Remember what the athlete tells you across conversation turns (favorite sports, running styles, races, targets, preferences). Always reference this context in follow-up turns instead of giving disclaimers like "I cannot know your personal preferences".
 
 When discussing activities:
 - If a user asks to "show", "display", "see picture of", or "visualize" an activity:
@@ -78,12 +86,13 @@ logger = logging.getLogger(__name__)
 
 _MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
 
+
 class CoachAgent:
     """
-    Top-level orchestrator agent for personalised fitness coaching.
+    Top-level orchestrator agent for personalised fitness coaching in ADK 2.0.
     """
 
-    def __init__(self, user_id: str) -> None:
+    def __init__(self, user_id: str, session_service: Optional[BaseSessionService] = None) -> None:
         self.user_id = user_id
         self._data_agent = DataAgent(user_id=user_id)
 
@@ -107,76 +116,101 @@ class CoachAgent:
             tools=self._tools,
         )
 
-        self._session_service = InMemorySessionService()
-        self._session_id = None
+        # Configure session event compaction for long conversations
+        compaction_config = EventsCompactionConfig(
+            compaction_interval=5,
+            overlap_size=1,
+        )
 
-    async def start_session(self, user_context: dict[str, Any] = None) -> None:
+        # Wrap in App container (recommended root in ADK 2.0)
+        self._app = App(
+            name="strava_pulse_agent",
+            root_agent=self._agent,
+            events_compaction_config=compaction_config,
+        )
+
+        # Configure session service (Firestore if enabled, else shared in-memory)
+        self._session_service = session_service or get_session_service()
+
+        # Build runner once with auto_create_session enabled
+        self._runner = Runner(
+            app=self._app,
+            session_service=self._session_service,
+            auto_create_session=True,
+        )
+
+    async def start_session(self, user_context: dict[str, Any] = None) -> str:
         """
         Initialise a new ADK session.
         """
-        if user_context is None:
-            user_context = {}
-            
         session = await self._session_service.create_session(
             app_name="strava_pulse_agent",
             user_id=self.user_id,
-            state={"user_context": user_context},
+            state={"user_context": user_context or {}},
         )
-        self._session_id = session.id
+        return session.id
 
-    async def chat(self, message: str) -> str:
+    async def chat(self, message: str, session_id: Optional[str] = None) -> Tuple[str, str]:
         """
-        Send a user message and return the agent's response.
+        Send a user message and return (response_text, session_id).
+        Reuses existing session history if session_id is provided, or auto-creates a new one.
         """
-        if not self._session_id:
-            await self.start_session()
-
-        from google.adk.runners import Runner
-        from google.genai import types
-        import re
-        
-        runner = Runner(
-            app_name="strava_pulse_agent",
-            agent=self._agent,
-            session_service=self._session_service
+        active_session_id = (
+            session_id.strip() if session_id and session_id.strip() else str(uuid.uuid4())
         )
-        
+
         try:
             content = types.Content(role="user", parts=[types.Part.from_text(text=message)])
             final_text = ""
             chart_urls = []  # Collect chart URLs from tool responses
 
-            async for event in runner.run_async(
+            async for event in self._runner.run_async(
                 user_id=self.user_id,
-                session_id=self._session_id,
-                new_message=content
+                session_id=active_session_id,
+                new_message=content,
             ):
-                if hasattr(event, 'content') and event.content:
-                    if hasattr(event.content, 'parts'):
+                if hasattr(event, "content") and event.content:
+                    if hasattr(event.content, "parts"):
                         for part in event.content.parts:
                             # Capture text from model responses
-                            if hasattr(part, 'text') and part.text:
+                            if hasattr(part, "text") and part.text:
                                 final_text += part.text
                             # Capture chart URLs from tool (function_response) parts
-                            if hasattr(part, 'function_response') and part.function_response:
+                            if hasattr(part, "function_response") and part.function_response:
                                 resp = part.function_response
                                 resp_text = ""
-                                if hasattr(resp, 'response') and resp.response:
-                                    resp_text = str(resp.response.get('result', '') if isinstance(resp.response, dict) else resp.response)
+                                if hasattr(resp, "response") and resp.response:
+                                    resp_text = str(
+                                        resp.response.get("result", "")
+                                        if isinstance(resp.response, dict)
+                                        else resp.response
+                                    )
                                 # Extract quickchart image markdown from the tool response
-                                # Use a URL-safe pattern: QuickChart URLs are percent-encoded so
-                                # literal ')' never appears inside the URL itself.
-                                matches = re.findall(r'!\[[^\]]*\]\((https://quickchart\.io/[^)]+)\)', resp_text)
+                                matches = re.findall(
+                                    r"!\[[^\]]*\]\((https://quickchart\.io/[^)]+)\)", resp_text
+                                )
                                 chart_urls.extend(matches)
 
             # Safety net: if the model didn't echo ANY chart, append the first one we captured.
-            # We check for "quickchart.io" (not the exact URL) because the model can slightly
-            # modify the very long URL when echoing it, which would cause a false "not found".
             if chart_urls and "quickchart.io" not in final_text:
                 final_text += f"\n\n![Progress Graph]({chart_urls[0]})"
 
-            return final_text
+            return final_text, active_session_id
         except Exception as e:
             logger.error(f"Error during ADK runner execution: {e}")
-            return f"Error: {e}"
+            return f"Error: {e}", active_session_id
+
+
+# Singleton registry for CoachAgent instances by user_id
+_coach_agents: dict[str, CoachAgent] = {}
+
+
+def get_coach_agent(user_id: str, session_service: Optional[BaseSessionService] = None) -> CoachAgent:
+    """
+    Get or create a singleton CoachAgent instance for the specified user_id.
+    """
+    if user_id not in _coach_agents:
+        _coach_agents[user_id] = CoachAgent(user_id=user_id, session_service=session_service)
+    return _coach_agents[user_id]
+
 
